@@ -18,7 +18,7 @@ import type { PriceAxisRangeMode } from '../../../foundation/config/priceAxisRan
 import type { RenderContext } from '../../../foundation/plugin/index.js'
 import { type PluginHostImpl } from '../../../foundation/plugin/index.js'
 import { batch, computed, createSignal, type ReadonlySignal } from '../../../foundation/reactivity/signal.js'
-import { resolveDisplayTimeZone } from '../../../foundation/time/index.js'
+import { type TimeFormatter, resolveDisplayTimeZone } from '../../../foundation/time/index.js'
 import type { KLineData } from '../../../foundation/types/price.js'
 import { AXIS_TYPE_NONE, ScaleType } from '../../../foundation/types/scaleType.js'
 import { type RendererHost } from '../../../rendering/render/index.js'
@@ -478,6 +478,11 @@ export class Chart {
     axisId?: string,
   ): import('../../../foundation/geometry/frameCoordinates.js').FrameCoordinates | null {
     return this.renderer.getCoordinates(paneId, axisId)
+  }
+
+  /** 图表显示时间的 formatter；绘图命中侧与时间轴标签共用同一实例。 */
+  getDisplayTimeFormatter(): TimeFormatter {
+    return this.renderer.getDisplayTimeFormatter()
   }
 
   /** 指定逻辑下标处该 Pane 的指标值，供绘图磁吸候选。 */

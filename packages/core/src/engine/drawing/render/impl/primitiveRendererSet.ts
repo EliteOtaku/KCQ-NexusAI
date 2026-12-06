@@ -12,7 +12,12 @@ import {
   ARROW_HEAD_LENGTH,
   arrowHead,
 } from '../../geometry/impl/arrowGeometry.js'
-import { resolveAreaLabelLayout, resolveLineLabelLayout } from '../../geometry/impl/labelLayout.js'
+import {
+  DEFAULT_DRAWING_FONT_SIZE,
+  TEXT_LINE_HEIGHT_RATIO,
+  resolveAreaLabelLayout,
+  resolveLineLabelLayout,
+} from '../../geometry/impl/labelLayout.js'
 import { extendLineToViewport } from '../../geometry/impl/lineClipping.js'
 import type { PrimitiveRendererSet } from '../types.js'
 
@@ -92,8 +97,9 @@ function text(
   rotation?: number,
 ): PaintPrimitive[] {
   const lines = value.split('\\n')
-  const size = style.fontSize ?? 12,
-    lineHeight = size * 1.2,
+  // 字号与行距只有一份来源：形状层估尺寸、命中与绘制都读 labelLayout 的常量。
+  const size = style.fontSize ?? DEFAULT_DRAWING_FONT_SIZE,
+    lineHeight = size * TEXT_LINE_HEIGHT_RATIO,
     height = lines.length * lineHeight
   const top = baseline === 'top' ? 0 : baseline === 'middle' ? -height / 2 : -height
   return lines.map((value, index) => {

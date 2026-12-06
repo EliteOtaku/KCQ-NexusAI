@@ -108,6 +108,7 @@ export function createDrawingMethods(chart: Chart, isDisposed: () => boolean) {
       getDrawingWorkspaceId,
       getDrawingSymbolKey,
       getDrawingPeriod,
+      getDisplayTimeFormatter,
       priceToY,
       yToPrice,
       getPaneInfo,
@@ -383,6 +384,11 @@ export function createDrawingMethods(chart: Chart, isDisposed: () => boolean) {
     return chart.drawing.getPeriod()
   }
 
+  /** 图表显示时间的 formatter；命中侧与时间轴标签共用同一实例。 */
+  function getDisplayTimeFormatter(): import('../../../foundation/time/types.js').TimeFormatter {
+    return chart.getDisplayTimeFormatter()
+  }
+
   /** 指定 Pane 内 price → Y。 */
   function priceToY(paneId: string, price: number): number {
     return getCoordinates(paneId)?.priceToY(price) ?? Number.NaN
@@ -480,6 +486,7 @@ export function createDrawingMethods(chart: Chart, isDisposed: () => boolean) {
     getDrawingWorkspaceId,
     getDrawingSymbolKey,
     getDrawingPeriod,
+    getDisplayTimeFormatter,
     priceToY,
     yToPrice,
     getPaneInfo,

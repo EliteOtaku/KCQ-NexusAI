@@ -13,18 +13,23 @@ import {
   pointToSegmentDistanceSq,
 } from '@/foundation/geometry/index.js'
 import { anchorToScreen, isScreenPoint } from '../../geometry/impl/coordinateUtils.js'
+import { formatDrawingTime } from '../../geometry/impl/drawingTimeText.js'
 import { priceSpaceOf } from '../../geometry/impl/priceSpace.js'
 import {
+  DEFAULT_DRAWING_FONT_SIZE,
   LINE_LABEL_BASELINE,
+  type TextBlockSize,
+  estimateTextBlock,
   resolveAreaLabelLayout,
   resolveLineLabelLayout,
+  textBlockHeight,
 } from '../../geometry/impl/labelLayout.js'
 import { resolveDrawingHandles } from '../../handles/impl/layout.js'
 import type { DrawingHandle, DrawingHandlePort } from '../../handles/types.js'
 import { drawingLabelTargets } from '../../model/impl/drawingLabels.js'
 import { resolveShapeGeometry } from '../../shape/base.js'
 import { requireDrawingType } from '../../shape/registry.js'
-import type { DrawingProjection, ShapeGeometry, ShapeSegment } from '../../shape/types.js'
+import type { DrawingProjection, ShapeGeometry, ShapeSegment, ShapeText } from '../../shape/types.js'
 import type {
   DrawingLabel,
   DrawingLabelTarget,
@@ -52,17 +57,28 @@ const LINE_LABEL_TARGET_RADIUS_SQ = LINE_LABEL_TARGET_RADIUS * LINE_LABEL_TARGET
 
 let labelMeasureContext: CanvasRenderingContext2D | null | undefined
 
-/** 估算文字宽度：优先真实测量，无 canvas 时按字符宽度近似。 */
-function labelTextWidth(text: string, fontSize: number): number {
+/** 命中侧的文字测量上下文；没有 DOM 时返回 null，空指针不缓存第二份状态。 */
+function measureContext(): CanvasRenderingContext2D | null {
   if (labelMeasureContext === undefined) {
     labelMeasureContext =
       typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d')
   }
-  if (labelMeasureContext) {
-    labelMeasureContext.font = `${fontSize}px sans-serif`
-    return labelMeasureContext.measureText(text).width
+  return labelMeasureContext
+}
+
+/**
+ * 文字块尺寸：宽度优先 Canvas 实测，无 Canvas 时整块回退到共享估算；
+ * 高度始终由共享行距给出，命中与绘制不会算出两个高度。
+ */
+function textBlockSize(lines: readonly string[], fontSize: number): TextBlockSize {
+  const estimate = estimateTextBlock(lines, fontSize)
+  const context = measureContext()
+  if (!context) return estimate
+  context.font = `${fontSize}px sans-serif`
+  return {
+    width: Math.max(...lines.map((line) => context.measureText(line).width)),
+    height: textBlockHeight(lines.length, fontSize),
   }
-  return [...text].reduce((sum, char) => sum + fontSize * (char.charCodeAt(0) > 255 ? 1 : 0.65), 0)
 }
 
 /** 文本命中距离：锚点半径内恒命中，否则按实际文字块判断。 */
@@ -83,13 +99,14 @@ function labelHitDistanceSq(
   if (!text || anchorDistanceSq <= LINE_LABEL_TARGET_RADIUS_SQ) return anchorDistanceSq
 
   const lines = text.split('\\n')
-  const width = Math.max(...lines.map((line) => labelTextWidth(line, fontSize)))
-  const height = lines.length * fontSize * 1.2
+  const size = textBlockSize(lines, fontSize)
   const localX = dx * Math.cos(rotation) + dy * Math.sin(rotation)
   const localY = -dx * Math.sin(rotation) + dy * Math.cos(rotation)
-  const left = labelLeftOffset(align, width)
-  const top = baseline === 'bottom' ? -height : -height / 2
-  return isInsideLabelBox(localX, localY, left, top, width, height) ? 0 : anchorDistanceSq
+  const left = labelLeftOffset(align, size.width)
+  const top = baseline === 'bottom' ? -size.height : -size.height / 2
+  return isInsideLabelBox(localX, localY, left, top, size.width, size.height)
+    ? 0
+    : anchorDistanceSq
 }
 
 /** 按对齐方式把文本宽度换算为左边界偏移。 */
@@ -133,6 +150,9 @@ function createProjection(
     space: priceSpaceOf(pane.scaleType),
     xOf: (index) => coordinates.logicalToX(index) ?? Number.NaN,
     yOf: (price) => coordinates.priceToY(price) ?? Number.NaN,
+    // 命中重建的投影与帧投影共用同一 formatter 实例，文字宽度才不会两套。
+    formatTime: (timestamp) =>
+      formatDrawingTime(adapter.getDisplayTimeFormatter(), adapter.getDrawingPeriod(), timestamp),
   }
 }
 
@@ -201,16 +221,26 @@ function extendSegment(
   }
 }
 
+/**
+ * 参与命中的文字：selectionOnly 文字只在选中态可见。
+ *
+ * 未选中时它没有画出来，保留热区会抢走相邻图元的点击，因此命中侧统一跳过，
+ * 选中态也不把它当标签目标，它只是编辑期读数。
+ */
+export function hitTestableTexts(geometry: ShapeGeometry): readonly ShapeText[] {
+  return (geometry.texts ?? []).filter((text) => text.selectionOnly !== true)
+}
+
 /** 几何是否被指针命中：文字块、线段、填充与轮廓按顺序判断。 */
-function hitGeometry(
+export function hitGeometry(
   geometry: ShapeGeometry,
   pointer: Point,
   drawing: DrawingObject,
   plotWidth: number,
   plotHeight: number,
 ): boolean {
-  const fontSize = drawing.style.fontSize ?? 12
-  for (const text of geometry.texts ?? []) {
+  const fontSize = drawing.style.fontSize ?? DEFAULT_DRAWING_FONT_SIZE
+  for (const text of hitTestableTexts(geometry)) {
     const distance = labelHitDistanceSq(
       pointer.x,
       pointer.y,
@@ -363,7 +393,7 @@ export class HitTester {
       if (targets.length === 0) continue
       const shape = shapeGeometry(drawing, adapter)
       if (!shape) continue
-      const fontSize = drawing.style.fontSize ?? 12
+      const fontSize = drawing.style.fontSize ?? DEFAULT_DRAWING_FONT_SIZE
 
       for (const segment of shape.geometry.segments ?? []) {
         if (!segment.labelTarget) continue
@@ -393,7 +423,7 @@ export class HitTester {
       }
 
       if (bodyTarget || !targets.includes('inside')) continue
-      for (const text of shape.geometry.texts ?? []) {
+      for (const text of hitTestableTexts(shape.geometry)) {
         const distanceSq = labelHitDistanceSq(
           mouseX,
           mouseY,
