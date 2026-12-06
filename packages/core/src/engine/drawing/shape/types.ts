@@ -145,6 +145,13 @@ export interface DrawingProjection {
   xOf(index: number): number
   /** 价格 → Pane 内 Y。 */
   yOf(price: number): number
+  /**
+   * 时间戳 → 显示文本。
+   *
+   * 实现与时间轴标签同源：使用图表显示时区的 formatter，日线以下补齐时分，
+   * 日线及以上保留纯日期。形状层不构造 Intl，也不写死时区。
+   */
+  formatTime(timestamp: number): string
 }
 
 /** 形状自定义的屏幕手柄；回归通道用它把端点放到拟合线上。 */
@@ -192,6 +199,13 @@ export interface ShapeText {
   readonly point: Point
   readonly align?: 'left' | 'center' | 'right'
   readonly baseline?: 'top' | 'middle' | 'bottom'
+  /**
+   * 仅选中态与创建预览中显示。
+   *
+   * 这类文字是编辑期读数（例如锚点坐标），未选中时的帧投影会把它过滤掉，
+   * 命中测试同样跳过，避免不可见文字留下热区抢走相邻图元的点击。
+   */
+  readonly selectionOnly?: boolean
   readonly style?: Partial<DrawingStyle>
 }
 
